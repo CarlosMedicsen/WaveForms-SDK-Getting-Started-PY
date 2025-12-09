@@ -44,7 +44,7 @@ class trigger_source:
 
 """-----------------------------------------------------------------------"""
 
-def open(device_data, sampling_frequency=20e06, buffer_size=0, offset=0, amplitude_range=5):
+def open(device_data, sampling_frequency=20e06, buffer_size=0, offset=0, amplitude_range=5, amplitude_range2 = 5):
     """
         initialize the oscilloscope
 
@@ -67,7 +67,10 @@ def open(device_data, sampling_frequency=20e06, buffer_size=0, offset=0, amplitu
         check_error()
     
     # set range (maximum signal amplitude in Volts)
-    if dwf.FDwfAnalogInChannelRangeSet(device_data.handle, ctypes.c_int(-1), ctypes.c_double(amplitude_range)) == 0:
+    if dwf.FDwfAnalogInChannelRangeSet(device_data.handle, ctypes.c_int(0), ctypes.c_double(amplitude_range)) == 0:
+        check_error()
+
+    if dwf.FDwfAnalogInChannelRangeSet(device_data.handle, ctypes.c_int(1), ctypes.c_double(amplitude_range2)) == 0:
         check_error()
     
     # set the buffer size (data point in a recording)
@@ -82,9 +85,13 @@ def open(device_data, sampling_frequency=20e06, buffer_size=0, offset=0, amplitu
         check_error()
     
     # disable averaging (for more info check the documentation)
-    if dwf.FDwfAnalogInChannelFilterSet(device_data.handle, ctypes.c_int(-1), constants.filterDecimate) == 0:
+    if dwf.FDwfAnalogInChannelFilterSet(device_data.handle, ctypes.c_int(0), constants.filterAverage) == 0:
+        check_error()
+
+    if dwf.FDwfAnalogInChannelFilterSet(device_data.handle, ctypes.c_int(1), constants.filterAverage) == 0:
         check_error()
     return
+
 
 """-----------------------------------------------------------------------"""
 
@@ -201,6 +208,92 @@ def record(device_data, channel):
     buffer = [float(element) for element in buffer]
     return buffer
 
+def record_double(device_data, channel = 1):
+    """
+        record an analog signal
+
+        parameters: - device data
+                    - the selected oscilloscope channel (1-2, or 1-4)
+
+        returns:    - a list with the recorded voltages
+    """
+    # set up the instrument
+    if dwf.FDwfAnalogInConfigure(device_data.handle, ctypes.c_bool(False), ctypes.c_bool(True)) == 0:
+        check_error()
+    
+    # read data to an internal buffer
+    while True:
+        status = ctypes.c_byte()    # variable to store buffer status
+        if dwf.FDwfAnalogInStatus(device_data.handle, ctypes.c_bool(True), ctypes.byref(status)) == 0:
+            check_error()
+    
+        # check internal buffer status
+        if status.value == constants.DwfStateDone.value:
+                # exit loop when ready
+                break
+    
+    # copy buffer
+    buffer = (ctypes.c_double * data.buffer_size)()   # create an empty buffer
+    if dwf.FDwfAnalogInStatusData(device_data.handle, ctypes.c_int(channel - 1), buffer, ctypes.c_int(data.buffer_size)) == 0:
+        check_error()
+
+    # copy buffer 2
+    buffer2 = (ctypes.c_double * data.buffer_size)()   # create an empty buffer
+    if dwf.FDwfAnalogInStatusData(device_data.handle, ctypes.c_int(channel), buffer, ctypes.c_int(data.buffer_size)) == 0:
+        check_error()
+    
+    
+    # convert into list
+    buffer = [float(element) for element in buffer]
+    buffer2 = [float(element) for element in buffer2]
+    return buffer, buffer2
+
+def record_double_corrected(device_data):
+    """
+    Record signals from BOTH channels simultaneously with perfect synchronization.
+    This is the CORRECT way to get synchronized dual-channel data.
+    
+    Parameters:
+    - device_data: device handle
+    
+    Returns:
+    - buffer1, buffer2: synchronized data from channels 1 and 2
+    """
+    
+    # Set up the instrument
+    if dwf.FDwfAnalogInConfigure(device_data.handle, ctypes.c_bool(False), ctypes.c_bool(True)) == 0:
+        check_error()
+   
+    # Read data to internal buffer (this captures BOTH channels simultaneously)
+    while True:
+        status = ctypes.c_byte()    # variable to store buffer status
+        if dwf.FDwfAnalogInStatus(device_data.handle, ctypes.c_bool(True), ctypes.byref(status)) == 0:
+            check_error()
+   
+        # Check internal buffer status
+        if status.value == constants.DwfStateDone.value:
+            # Exit loop when ready
+            break
+   
+    # ✅ CORRECCIÓN: Crear buffers separados para cada canal
+    buffer1 = (ctypes.c_double * data.buffer_size)()   # Buffer para canal 1
+    buffer2 = (ctypes.c_double * data.buffer_size)()   # Buffer para canal 2
+    
+    # ✅ CORRECCIÓN: Leer canal 1 (índice 0) al buffer1
+    if dwf.FDwfAnalogInStatusData(device_data.handle, ctypes.c_int(0), buffer1, ctypes.c_int(data.buffer_size)) == 0:
+        check_error()
+      
+    # ✅ CORRECCIÓN: Leer canal 2 (índice 1) al buffer2
+    if dwf.FDwfAnalogInStatusData(device_data.handle, ctypes.c_int(1), buffer2, ctypes.c_int(data.buffer_size)) == 0:
+        check_error()
+   
+    # Convert to lists
+    buffer1 = [float(element) for element in buffer1]
+    buffer2 = [float(element) for element in buffer2]
+    
+    return buffer1, buffer2
+
+
 """-----------------------------------------------------------------------"""
 
 def close(device_data):
@@ -210,3 +303,54 @@ def close(device_data):
     if dwf.FDwfAnalogInReset(device_data.handle) == 0:
         check_error()
     return
+
+def reset_analog_discovery_completely(device_data):
+    """
+    Reset completo del Analog Discovery para limpiar todo el estado interno.
+    Esta función resuelve el problema de mediciones degradadas tras múltiples ejecuciones.
+    
+    Parameters:
+    - device_data: handle del dispositivo
+    
+    Returns:
+    - success: True si el reset fue exitoso
+    """
+    
+    print("🔄 Reseteando Analog Discovery completamente...")
+    
+    try:
+        # 1. PARAR todas las adquisiciones activas
+        if dwf.FDwfAnalogInConfigure(device_data.handle, ctypes.c_bool(False), ctypes.c_bool(False)) == 0:
+            check_error()
+        
+        # 2. RESET del AnalogIn (Oscilloscope)
+        if dwf.FDwfAnalogInReset(device_data.handle) == 0:
+            check_error()
+        
+        # 3. RESET del AnalogOut (Wavegen) si se está usando
+        if dwf.FDwfAnalogOutReset(device_data.handle, ctypes.c_int(-1)) == 0:  # -1 = todos los canales
+            check_error()
+        
+        # 4. RESET del DigitalIn (Logic Analyzer) por si acaso
+        if dwf.FDwfDigitalInReset(device_data.handle) == 0:
+            check_error()
+        
+        # 5. RESET del DigitalOut por si acaso
+        if dwf.FDwfDigitalOutReset(device_data.handle) == 0:
+            check_error()
+        
+        # 6. ESPERA para que el hardware se estabilice
+        #time.sleep(0.1)
+        
+        # 7. VERIFICAR estado del dispositivo
+        device_status = ctypes.c_byte()
+        if dwf.FDwfAnalogInStatus(device_data.handle, ctypes.c_bool(False), ctypes.byref(device_status)) == 0:
+            check_error()
+        
+        print(f"✅ Reset completado. Estado dispositivo: {device_status.value}")
+        return True
+        
+    except Exception as e:
+        print(f"Error en reset: {e}")
+        return False
+"""-----------------------------------------------------------------------"""

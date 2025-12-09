@@ -137,3 +137,48 @@ def disable(device_data, channel):
     if dwf.FDwfAnalogOutConfigure(device_data.handle, channel, ctypes.c_bool(False)) == 0:
         check_error()
     return
+
+def setFrec(device_data, frequency, channel = 1):
+    channel = ctypes.c_int(channel - 1)
+    if dwf.FDwfAnalogOutNodeFrequencySet(device_data.handle, channel, constants.AnalogOutNodeCarrier, ctypes.c_double(frequency)) == 0:
+        check_error()
+    # set running time limit
+    if dwf.FDwfAnalogOutRunSet(device_data.handle, channel, ctypes.c_double(0)) == 0:
+        check_error()
+
+    # set wait time before start
+    if dwf.FDwfAnalogOutWaitSet(device_data.handle, channel, ctypes.c_double(0)) == 0:
+        check_error()
+
+    # set number of repeating cycles
+    if dwf.FDwfAnalogOutRepeatSet(device_data.handle, channel, ctypes.c_int(0)) == 0:
+        check_error()
+
+    # start
+    if dwf.FDwfAnalogOutConfigure(device_data.handle, channel, ctypes.c_bool(True)) == 0:
+        check_error()
+    return
+
+def setAmp(device_data, amplitude, channel = 1):
+    channel = ctypes.c_int(channel - 1)
+    # set amplitude or DC voltage
+    if dwf.FDwfAnalogOutNodeAmplitudeSet(device_data.handle, channel, constants.AnalogOutNodeCarrier, ctypes.c_double(amplitude)) == 0:
+        check_error()
+    # set running time limit
+    if dwf.FDwfAnalogOutRunSet(device_data.handle, channel, ctypes.c_double(0)) == 0:
+        check_error()
+    
+    # set wait time before start
+    if dwf.FDwfAnalogOutWaitSet(device_data.handle, channel, ctypes.c_double(0)) == 0:
+        check_error()
+    
+    # set number of repeating cycles
+    if dwf.FDwfAnalogOutRepeatSet(device_data.handle, channel, ctypes.c_int(0)) == 0:
+        check_error()
+    
+    # start
+    if dwf.FDwfAnalogOutConfigure(device_data.handle, channel, ctypes.c_bool(True)) == 0:
+        check_error()
+    
+
+"""---------------------------------------------------------------"""
